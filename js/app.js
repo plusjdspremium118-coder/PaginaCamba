@@ -13,9 +13,17 @@
 
   document.addEventListener('DOMContentLoaded', () => initApp());
 
-  function initApp() {
+  async function initApp() {
     window.Cart.init();
     window.UI.renderCategories();
+
+    // Fetch products from Supabase
+    try {
+      await window.ProductData.loadProductsFromSupabase();
+    } catch (e) {
+      console.warn("Error loading from Supabase, falling back to local data", e);
+    }
+
     window.UI.renderProducts(window.ProductData.PRODUCTS);
     window.UI.renderCart();
     window.UI.renderSecurityLog();
@@ -26,6 +34,10 @@
     setupPaymentListeners();
     setupFooterListeners();
     setupBackToTop();
+
+    // Detectar si el usuario vuelve de Flow después de pagar
+    window.FlowPayment.verificarRetornoPago();
+
     console.log('%c🌿 Casa Del Camba Chile — App iniciada', 'color:#1e9e2e;font-size:14px;font-weight:bold');
   }
 
@@ -196,8 +208,13 @@
   /**
    * handleOrderSubmit — Procesa el pedido con defensa en profundidad.
    * Valida nombre, email, comentario, método de pago y tipo de entrega.
+   *
+   * FLUJO DE PAGO:
+   *   - Tarjeta (Flow): Redirige al usuario a Flow Chile para pagar de forma segura.
+   *     Flow maneja los datos de tarjeta; nosotros NUNCA los tocamos.
+   *   - Transferencia / Efectivo: Genera boleta y confirma pedido localmente.
    */
-  function handleOrderSubmit(e) {
+  async function handleOrderSubmit(e) {
     e.preventDefault();
     const nameInput = document.getElementById('order-name');
     const emailInput = document.getElementById('order-email');
@@ -222,19 +239,9 @@
       hasErrors = true;
     }
 
-    // Validar pago
+    // Validar método de pago seleccionado
     const paymentMethod = document.querySelector('input[name="payment-method"]:checked')?.value;
     if (!paymentMethod) { window.UI.showToast('Selecciona un método de pago', 'error'); hasErrors = true; }
-
-    // Validar tarjeta si aplica
-    if (paymentMethod === 'card') {
-      const cardNum = document.getElementById('card-number')?.value?.replace(/\s/g, '') || '';
-      const cardExp = document.getElementById('card-expiry')?.value || '';
-      const cardCvv = document.getElementById('card-cvv')?.value || '';
-      if (!/^\d{16}$/.test(cardNum)) { showFieldError('card-number', 'Número de tarjeta inválido (16 dígitos).'); hasErrors = true; }
-      if (!/^\d{2}\/\d{2}$/.test(cardExp)) { showFieldError('card-expiry', 'Formato: MM/AA'); hasErrors = true; }
-      if (!/^\d{3,4}$/.test(cardCvv)) { showFieldError('card-cvv', 'CVV inválido (3-4 dígitos).'); hasErrors = true; }
-    }
 
     // Validar delivery
     const deliveryType = document.querySelector('input[name="delivery-type-checkout"]:checked')?.value || 'pickup';
@@ -249,11 +256,67 @@
       return;
     }
 
-    // ¡Pedido exitoso!
+    // ── Calcular total final ───────────────────────────────
     const items = window.Cart.getItems();
     const total = window.Cart.getTotal();
     const deliveryCost = deliveryType === 'delivery' ? 2500 : 0;
-    const orderId = Math.floor(100000 + Math.random() * 900000);
+    const finalTotal = total + deliveryCost;
+
+    // ══════════════════════════════════════════════════════════
+    // PAGO CON TARJETA → Redirigir a Flow Chile
+    // ══════════════════════════════════════════════════════════
+    if (paymentMethod === 'card') {
+      // Preparar datos para enviar al backend → Flow
+      const datosPedido = {
+        email: emailResult.sanitized,
+        nombre: nameResult.sanitized,
+        total: finalTotal,
+        items: items.map(i => ({
+          productId: i.product.id,
+          nombre: i.product.name,
+          cantidad: i.quantity,
+          precio: i.product.price
+        })),
+        tipoEntrega: deliveryType,
+        direccion: deliveryType === 'delivery'
+          ? window.Security.sanitizeInput(document.getElementById('order-address')?.value || '')
+          : null,
+        comentario: commentResult.sanitized || null
+      };
+
+      console.log('💳 Iniciando pago con Flow Chile:', datosPedido);
+
+      window.UI.closeModal();
+      window.FlowPayment.iniciarPago(datosPedido);
+      return;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // PAGO CON TRANSFERENCIA / EFECTIVO → Flujo local + Supabase
+    // ══════════════════════════════════════════════════════════
+    const btnSubmit = document.getElementById('btn-submit-order');
+    if (btnSubmit) { btnSubmit.disabled = true; btnSubmit.textContent = 'Enviando...'; }
+
+    // Guardar en Supabase
+    let orderIdFromDB = null;
+    if (window.supabase) {
+      try {
+        const { data, error } = await window.supabase.from('pedidos').insert({
+          cliente_nombre: nameResult.sanitized,
+          cliente_telefono: emailResult.sanitized, // Usando email temporalmente como contacto
+          total: finalTotal,
+          estado: 'pendiente'
+        }).select('id').single();
+        
+        if (!error && data) {
+          orderIdFromDB = data.id;
+        }
+      } catch (e) {
+        console.error("Error saving order to Supabase", e);
+      }
+    }
+
+    const orderId = orderIdFromDB || Math.floor(100000 + Math.random() * 900000);
 
     const orderData = {
       orderId,
@@ -261,7 +324,7 @@
       email: emailResult.sanitized,
       comment: commentResult.sanitized,
       items,
-      total: total + deliveryCost,
+      total: finalTotal,
       paymentMethod,
       deliveryType,
       address: deliveryType === 'delivery' ? window.Security.sanitizeInput(document.getElementById('order-address')?.value || '') : ''
@@ -274,12 +337,11 @@
 
     window.Cart.clear();
     window.UI.closeModal();
-    window.UI.showToast(`¡Pedido #${orderId} confirmado! Total: ${window.ProductData.formatCLP(total + deliveryCost)} 🎉`, 'success', 5000);
+    window.UI.showToast(`¡Pedido #${orderId} confirmado! Total: ${window.ProductData.formatCLP(finalTotal)} 🎉`, 'success', 5000);
 
     // Limpiar formulario
     document.getElementById('order-form')?.reset();
-    const cardFields = document.getElementById('card-fields');
-    if (cardFields) cardFields.style.display = 'none';
+    if (btnSubmit) { btnSubmit.disabled = false; btnSubmit.innerHTML = '<span>✅ Confirmar y Pagar</span>'; }
   }
 
   function showFieldError(fieldId, message) {

@@ -22,7 +22,7 @@ function formatCLP(amount) {
   return '$' + Math.round(amount).toLocaleString('es-CL');
 }
 
-const PRODUCTS = [
+let PRODUCTS = [
   {
     id: 1,
     name: 'Hipocalórico',
@@ -336,4 +336,30 @@ function searchProducts(query) {
   );
 }
 
-window.ProductData = { CATEGORIES, PRODUCTS, findProductById, filterProductsByCategory, searchProducts, formatCLP };
+/** Carga productos desde Supabase */
+async function loadProductsFromSupabase() {
+  if (!window.supabase) return;
+  const { data, error } = await window.supabase.from('productos').select('*').order('nombre', { ascending: true });
+  if (error) {
+    console.error('Error fetching from Supabase', error);
+    return;
+  }
+  if (data && data.length > 0) {
+    PRODUCTS = data.map(p => ({
+      id: p.id,
+      name: p.nombre,
+      description: p.descripcion || '',
+      longDescription: p.descripcion || '',
+      price: p.precio,
+      category: p.categoria === 'plato_fuerte' ? CATEGORIES.MAIN : 
+                p.categoria === 'acompañamiento' ? CATEGORIES.SIDES : 
+                p.categoria === 'oriental' ? CATEGORIES.ORIENTAL : CATEGORIES.MAIN,
+      image: p.imagen_url || 'https://via.placeholder.com/400x300?text=Casa+Del+Camba',
+      emoji: '🍽️',
+      rating: 5,
+      stock: p.stock
+    })).filter(p => p.stock > 0); // Ocultar sin stock
+  }
+}
+
+window.ProductData = { CATEGORIES, PRODUCTS: PRODUCTS, get PRODUCTS() { return PRODUCTS; }, findProductById, filterProductsByCategory, searchProducts, formatCLP, loadProductsFromSupabase };

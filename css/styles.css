@@ -296,6 +296,30 @@ h3{font-size:clamp(1.1rem,2vw,1.4rem);font-weight:700}
 @keyframes ambientPulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:.9;transform:scale(1.08)}}
 @keyframes logoGlow{0%,100%{box-shadow:0 0 20px rgba(249,227,0,.45),0 4px 20px rgba(0,0,0,.35)}50%{box-shadow:0 0 40px rgba(249,227,0,.8),0 0 60px rgba(249,227,0,.3),0 4px 20px rgba(0,0,0,.35)}}
 
+/* ── Flow Payment Result Modal ─────────────────────── */
+.payment-result-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:500;display:grid;place-items:center;opacity:0;transition:opacity .4s ease;backdrop-filter:blur(6px)}
+.payment-result-overlay--active{opacity:1}
+.payment-result-modal{background:var(--white);border-radius:var(--radius-lg);padding:2.5rem 2rem;width:min(420px,90vw);text-align:center;transform:scale(.85);transition:transform .4s cubic-bezier(.4,0,.2,1);box-shadow:var(--shadow-lg)}
+.payment-result-overlay--active .payment-result-modal{transform:scale(1)}
+.payment-result__icon{font-size:3.5rem;margin-bottom:1rem;animation:bump .5s ease}
+.payment-result__title{font-family:var(--font-heading);font-size:1.6rem;color:var(--dark);margin-bottom:.8rem}
+.payment-result__message{font-size:.95rem;color:var(--text-light);line-height:1.6;margin-bottom:1.5rem}
+.payment-result__btn{background:linear-gradient(135deg,var(--green),var(--green-dark));color:#fff;padding:.75rem 2rem;border-radius:60px;font-weight:700;font-size:.95rem;transition:var(--transition);border:none;cursor:pointer;box-shadow:var(--glow-sm)}
+.payment-result__btn:hover{transform:translateY(-2px);box-shadow:var(--glow-md)}
+.payment-result--exito .payment-result__title{color:var(--green-dark)}
+.payment-result--error .payment-result__title{color:var(--red)}
+.payment-result--error .payment-result__btn{background:linear-gradient(135deg,var(--red),var(--red-dark))}
+.payment-result--info .payment-result__title{color:var(--orange-dark)}
+.payment-result--info .payment-result__btn{background:linear-gradient(135deg,var(--orange),var(--orange-dark));color:var(--dark)}
+
+/* ── Payment Loading State ─────────────────────────── */
+.btn--loading{pointer-events:none;opacity:.75}
+.payment-spinner{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Payment Error Message ─────────────────────────── */
+.payment-error-msg{background:rgba(206,17,38,.08);border:1px solid rgba(206,17,38,.25);border-radius:var(--radius-sm);padding:.8rem 1.2rem;color:var(--red-dark);font-size:.88rem;font-weight:500;margin-bottom:1rem;animation:slideIn .3s ease}
+
 /* ── Responsive ─────────────────────────────────────── */
 @media(max-width:1024px){
   .products-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
